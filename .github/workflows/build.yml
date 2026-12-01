@@ -1,0 +1,65 @@
+name: 编译怠速记录
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'app.zip'
+      - '.github/workflows/build.yml'
+
+env:
+  APP_VERSION: "2.3.11"
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: 1. 读取仓库
+        uses: actions/checkout@v4
+      - name: 2. 检查 app.zip
+        run: |
+          set -e
+          test -f app.zip || { echo "❌ 根目录没有 app.zip"; exit 1; }
+          unzip -tq app.zip >/dev/null
+      - name: 3. 解压源码
+        run: |
+          set -e
+          rm -rf src && mkdir src
+          unzip -q app.zip -d src
+          test -f src/project.yml || { echo "❌ app.zip 根目录缺少 project.yml"; exit 1; }
+      - name: 4. 校验版本号一致
+        run: |
+          set -e
+          grep -q "MARKETING_VERSION: \"$APP_VERSION\"" src/project.yml \
+            || { echo "❌ project.yml 里的版本号不是 $APP_VERSION"; grep -n MARKETING_VERSION src/project.yml; exit 1; }
+          echo "✅ 版本号 $APP_VERSION 已同步"
+      - name: 5. 安装 XcodeGen
+        run: brew install xcodegen
+      - name: 6. 生成工程
+        working-directory: src
+        run: xcodegen generate
+      - name: 7. 编译主 App
+        working-directory: src
+        run: |
+          set -e
+          xcodebuild -project CarIdle.xcodeproj -scheme CarIdle -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: 8. 检查并打包 IPA
+        working-directory: src
+        run: |
+          set -e
+          APP="build/Build/Products/Release-iphoneos/CarIdle.app"
+          test -d "$APP" || { echo "❌ 没找到 CarIdle.app"; exit 1; }
+          test -f "$APP/Info.plist" || { echo "❌ App 缺少 Info.plist"; exit 1; }
+          test -d "$APP/PlugIns/CarIdleWidget.appex" || { echo "⚠️ 没找到小组件扩展，实时活动可能不工作"; }
+          rm -rf Payload "CarIdle-V${APP_VERSION}.ipa"
+          mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry "CarIdle-V${APP_VERSION}.ipa" Payload
+          echo "✅ 产物大小：$(du -h "CarIdle-V${APP_VERSION}.ipa" | cut -f1)"
+      - name: 9. 上传 IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarIdle-V${{ env.APP_VERSION }}
+          path: src/CarIdle-V${{ env.APP_VERSION }}.ipa
+          if-no-files-found: error
