@@ -44,7 +44,21 @@ jobs:
         run: |
           set -e
           xcodebuild -project CarIdle.xcodeproj -scheme CarIdle -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
-      - name: 8. 检查并打包 IPA
+      - name: 8. 用 entitlements 做 ad-hoc 签名
+        working-directory: src
+        run: |
+          set -e
+          APP="build/Build/Products/Release-iphoneos/CarIdle.app"
+          EXT="$APP/PlugIns/CarIdleWidget.appex"
+          test -d "$EXT" || { echo "❌ 找不到 CarIdleWidget.appex"; exit 1; }
+          # 先签扩展，再签 App（顺序不能反）
+          codesign --force --sign - --timestamp=none --entitlements CarIdleWidget/CarIdleWidget.entitlements "$EXT"
+          codesign --force --sign - --timestamp=none --entitlements CarIdle/CarIdle.entitlements "$APP"
+          echo "--- 扩展 entitlements ---"
+          codesign -d --entitlements :- "$EXT" 2>/dev/null || true
+          echo "--- App entitlements ---"
+          codesign -d --entitlements :- "$APP" 2>/dev/null || true
+      - name: 9. 检查并打包 IPA
         working-directory: src
         run: |
           set -e
@@ -57,7 +71,7 @@ jobs:
           cp -R "$APP" Payload/
           zip -qry "CarIdle-V${APP_VERSION}.ipa" Payload
           echo "✅ 产物大小：$(du -h "CarIdle-V${APP_VERSION}.ipa" | cut -f1)"
-      - name: 9. 上传 IPA
+      - name: 10. 上传 IPA
         uses: actions/upload-artifact@v4
         with:
           name: CarIdle-V${{ env.APP_VERSION }}
