@@ -8,7 +8,7 @@ on:
       - '.github/workflows/build.yml'
 
 env:
-  APP_VERSION: "2.4.1"
+  APP_VERSION: "2.4.2"
 
 jobs:
   build:
@@ -51,10 +51,10 @@ jobs:
           APP="build/Build/Products/Release-iphoneos/CarIdle.app"
           test -d "$APP" || { echo "❌ 没找到 CarIdle.app"; exit 1; }
           test -f "$APP/Info.plist" || { echo "❌ App 缺少 Info.plist"; exit 1; }
-          rm -rf PayloadB "CarIdle-V${APP_VERSION}-safe.ipa"
-          mkdir PayloadB
-          cp -R "$APP" PayloadB/
-          zip -qry "CarIdle-V${APP_VERSION}-safe.ipa" PayloadB
+          rm -rf PayloadSafe "CarIdle-V${APP_VERSION}-safe.ipa"
+          mkdir -p PayloadSafe/Payload
+          cp -R "$APP" PayloadSafe/Payload/
+          (cd PayloadSafe && zip -qry "../CarIdle-V${APP_VERSION}-safe.ipa" Payload)
           echo "✅ B 版（未签名）$(du -h "CarIdle-V${APP_VERSION}-safe.ipa" | cut -f1)"
       - name: 9. 用 no-sandbox 做 ad-hoc 签名，打包 A 版
         working-directory: src
