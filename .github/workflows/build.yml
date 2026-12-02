@@ -8,7 +8,7 @@ on:
       - '.github/workflows/build.yml'
 
 env:
-  APP_VERSION: "2.4.0"
+  APP_VERSION: "2.4.1"
 
 jobs:
   build:
@@ -44,36 +44,41 @@ jobs:
         run: |
           set -e
           xcodebuild -project CarIdle.xcodeproj -scheme CarIdle -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
-      - name: 8. 用 entitlements 做 ad-hoc 签名
-        working-directory: src
-        run: |
-          set -e
-          APP="build/Build/Products/Release-iphoneos/CarIdle.app"
-          EXT="$APP/PlugIns/CarIdleWidget.appex"
-          test -d "$EXT" || { echo "❌ 找不到 CarIdleWidget.appex"; exit 1; }
-          # 先签扩展，再签 App（顺序不能反）
-          codesign --force --sign - --timestamp=none --entitlements CarIdleWidget/CarIdleWidget.entitlements "$EXT"
-          codesign --force --sign - --timestamp=none --entitlements CarIdle/CarIdle.entitlements "$APP"
-          echo "--- 扩展 entitlements ---"
-          codesign -d --entitlements :- "$EXT" 2>/dev/null || true
-          echo "--- App entitlements ---"
-          codesign -d --entitlements :- "$APP" 2>/dev/null || true
-      - name: 9. 检查并打包 IPA
+      - name: 8. 打包 B 版（未签名，保证能启动）
         working-directory: src
         run: |
           set -e
           APP="build/Build/Products/Release-iphoneos/CarIdle.app"
           test -d "$APP" || { echo "❌ 没找到 CarIdle.app"; exit 1; }
           test -f "$APP/Info.plist" || { echo "❌ App 缺少 Info.plist"; exit 1; }
-          test -d "$APP/PlugIns/CarIdleWidget.appex" || { echo "⚠️ 没找到小组件扩展，实时活动可能不工作"; }
+          rm -rf PayloadB "CarIdle-V${APP_VERSION}-safe.ipa"
+          mkdir PayloadB
+          cp -R "$APP" PayloadB/
+          zip -qry "CarIdle-V${APP_VERSION}-safe.ipa" PayloadB
+          echo "✅ B 版（未签名）$(du -h "CarIdle-V${APP_VERSION}-safe.ipa" | cut -f1)"
+      - name: 9. 用 no-sandbox 做 ad-hoc 签名，打包 A 版
+        working-directory: src
+        run: |
+          set -e
+          APP="build/Build/Products/Release-iphoneos/CarIdle.app"
+          EXT="$APP/PlugIns/CarIdleWidget.appex"
+          test -d "$EXT" || { echo "❌ 找不到 CarIdleWidget.appex"; exit 1; }
+          codesign --force --sign - --timestamp=none --entitlements CarIdleWidget/CarIdleWidget.entitlements "$EXT"
+          codesign --force --sign - --timestamp=none --entitlements CarIdle/CarIdle.entitlements "$APP"
+          echo "--- 扩展 entitlements ---"
+          codesign -d --entitlements :- "$EXT" 2>/dev/null || true
+          echo "--- App entitlements ---"
+          codesign -d --entitlements :- "$APP" 2>/dev/null || true
           rm -rf Payload "CarIdle-V${APP_VERSION}.ipa"
           mkdir Payload
           cp -R "$APP" Payload/
           zip -qry "CarIdle-V${APP_VERSION}.ipa" Payload
-          echo "✅ 产物大小：$(du -h "CarIdle-V${APP_VERSION}.ipa" | cut -f1)"
-      - name: 10. 上传 IPA
+          echo "✅ A 版（已签名）$(du -h "CarIdle-V${APP_VERSION}.ipa" | cut -f1)"
+      - name: 10. 上传两个 IPA
         uses: actions/upload-artifact@v4
         with:
           name: CarIdle-V${{ env.APP_VERSION }}
-          path: src/CarIdle-V${{ env.APP_VERSION }}.ipa
+          path: |
+            src/CarIdle-V${{ env.APP_VERSION }}.ipa
+            src/CarIdle-V${{ env.APP_VERSION }}-safe.ipa
           if-no-files-found: error
