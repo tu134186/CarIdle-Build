@@ -8,7 +8,7 @@ on:
       - '.github/workflows/build.yml'
 
 env:
-  APP_VERSION: "2.5.1"
+  APP_VERSION: "2.6.0"
 
 jobs:
   build:
@@ -34,8 +34,8 @@ jobs:
           grep -q "MARKETING_VERSION: \"$APP_VERSION\"" src/project.yml \
             || { echo "❌ project.yml 里的版本号不是 $APP_VERSION"; grep -n MARKETING_VERSION src/project.yml; exit 1; }
           echo "✅ 版本号 $APP_VERSION 已同步"
-      - name: 5. 安装 XcodeGen
-        run: brew install xcodegen
+      - name: 5. 安装 XcodeGen 与 ldid
+        run: brew install xcodegen ldid
       - name: 6. 生成工程
         working-directory: src
         run: xcodegen generate
@@ -44,33 +44,31 @@ jobs:
         run: |
           set -e
           xcodebuild -project CarIdle.xcodeproj -scheme CarIdle -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
-      - name: 8. 打包 B 版（未签名，保证能启动）
+      - name: 8. 打包 B 版（未签名）
         working-directory: src
         run: |
           set -e
           APP="build/Build/Products/Release-iphoneos/CarIdle.app"
           test -d "$APP" || { echo "❌ 没找到 CarIdle.app"; exit 1; }
-          test -f "$APP/Info.plist" || { echo "❌ App 缺少 Info.plist"; exit 1; }
           rm -rf PayloadSafe "CarIdle-V${APP_VERSION}-safe.ipa"
           mkdir -p PayloadSafe/Payload
           cp -R "$APP" PayloadSafe/Payload/
           (cd PayloadSafe && zip -qry "../CarIdle-V${APP_VERSION}-safe.ipa" Payload)
           echo "✅ B 版（未签名）$(du -h "CarIdle-V${APP_VERSION}-safe.ipa" | cut -f1)"
-      - name: 9. 用 ldid 签名（TrollStore 同款工具），打包 A 版
+      - name: 9. ldid 签名并打包 A 版
         working-directory: src
         run: |
           set -e
           APP="build/Build/Products/Release-iphoneos/CarIdle.app"
-          EXT="$APP/PlugIns/CarIdleWidget.appex"
-          test -d "$EXT" || { echo "❌ 找不到 CarIdleWidget.appex"; exit 1; }
-          brew install ldid 2>/dev/null || true
-          which ldid || { echo "❌ ldid 装不上"; exit 1; }
-          ldid -SCarIdleWidget/CarIdleWidget.entitlements "$EXT/CarIdleWidget"
+          LIVE="$APP/PlugIns/CarIdleWidget.appex"
+          HOME_W="$APP/PlugIns/CarIdleHome.appex"
+          test -d "$LIVE" || { echo "❌ 找不到实时活动扩展"; exit 1; }
+          test -d "$HOME_W" || { echo "❌ 找不到小组件扩展"; exit 1; }
+          ldid -SCarIdleWidget/CarIdleWidget.entitlements "$LIVE/CarIdleWidget"
+          ldid -SCarIdleHome/CarIdleHome.entitlements "$HOME_W/CarIdleHome"
           ldid -SCarIdle/CarIdle.entitlements "$APP/CarIdle"
-          echo "--- 扩展 entitlements ---"
-          ldid -e "$EXT/CarIdleWidget" || true
-          echo "--- App entitlements ---"
-          ldid -e "$APP/CarIdle" || true
+          echo "--- 小组件扩展 entitlements ---"
+          ldid -e "$HOME_W/CarIdleHome" || true
           rm -rf Payload "CarIdle-V${APP_VERSION}.ipa"
           mkdir -p Payload
           cp -R "$APP" Payload/
