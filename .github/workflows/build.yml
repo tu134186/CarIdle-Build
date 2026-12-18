@@ -8,7 +8,7 @@ on:
       - '.github/workflows/build.yml'
 
 env:
-  APP_VERSION: "2.9.13"
+  APP_VERSION: "2.9.14"
 
 jobs:
   build:
